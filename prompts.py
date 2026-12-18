@@ -66,9 +66,9 @@ Return STRICT JSON only (no markdown fences, no extra text) containing:
     "roi_25yr_percent": number,
     "cumulative_cashflow_25yr": [25 numbers]
   },
-  "bom": [
-    {"item": "string", "spec": "string", "qty": "string", "unit": "string", "est_cost_pkr": number}
-  ],
+ "bom": [
+  {"item": "string", "spec": "string", "qty": "string", "unit": "string", "est_cost_pkr": number}
+],
   "engineering": {
     "dc_cabling": "string",
     "earthing_system": "string",
@@ -85,7 +85,7 @@ Return STRICT JSON only (no markdown fences, no extra text) containing:
     "shading_notes": "string"
   }
 }
-
+Keep bom to at most 10 main items
 Rules for Pakistan:
 - Use current market awareness (N-Type TOPCon / bifacial panels, realistic PKR pricing, 0 for battery_backup on On-Grid).
 - Reference NEPRA Prosumer Regulations (Net Billing for new connections, 1 kW to 1 MW within sanctioned load, 3-phase requirement, Rs 1,000/kW application fee, DISCO vs NEPRA concurrence threshold at 25 kW, load-flow study at 250 kW+, 80% transformer limit).
