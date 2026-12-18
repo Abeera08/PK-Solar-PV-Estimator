@@ -1,6 +1,6 @@
 import json
-import re
 import math
+import re
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -13,17 +13,25 @@ st.set_page_config(page_title="Pakistan Solar PV Estimator", page_icon="☀️",
 
 
 def get_groq_client(manual_key: str = "") -> Groq | None:
-    api_key = (
-        manual_key.strip()
-        or st.secrets.get("GROQ_API_KEY", "")
-    )
+    api_key = manual_key.strip() or st.secrets.get("GROQ_API_KEY", "")
     if not api_key:
         return None
     return Groq(api_key=api_key)
 
 
+def extract_json_object(text: str) -> dict:
+    cleaned = text.strip()
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.DOTALL)
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
+        if not match:
+            raise
+        return json.loads(match.group(0))
+
+
 def build_sun_path_df(lat_deg: float, obstruction_deg: float) -> pd.DataFrame:
-    """Approximate solar azimuth (0=N, 90=E, 180=S, 270=W) and elevation for 3 key days."""
     declinations = {
         "Summer Solstice (Jun 21)": 23.44,
         "Equinox (Mar/Sep 21)": 0.0,
@@ -54,16 +62,7 @@ def build_sun_path_df(lat_deg: float, obstruction_deg: float) -> pd.DataFrame:
             })
     return pd.DataFrame(rows)
 
-def extract_json_object(text: str) -> dict:
-    cleaned = text.strip()
-    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.DOTALL)
-    try:
-        return json.loads(cleaned)
-    except json.JSONDecodeError:
-        match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
-        if not match:
-            raise
-        return json.loads(match.group(0))
+
 def main() -> None:
     st.title("☀️ Pakistan Solar PV System Estimator")
     st.caption("Residential, Commercial & Industrial • On-Grid, Hybrid & Off-Grid • Groq + Plotly")
@@ -85,7 +84,13 @@ def main() -> None:
         monthly_kwh = st.number_input("Monthly Consumption (kWh)", min_value=100, max_value=500000, value=1200, step=100)
         sanctioned_load = st.number_input("Sanctioned Load (kW)", min_value=1.0, max_value=2000.0, value=15.0, step=1.0)
         daytime_share = st.slider("Daytime Load Share (%)", 10, 95, 50)
-        backup_hours = st.slider("Battery Backup Target (hrs)", 0, 24, 6 if topology != "On-Grid" else 0, disabled=(topology == "On-Grid"))
+        backup_hours = st.slider(
+            "Battery Backup Target (hrs)",
+            0,
+            24,
+            6 if topology != "On-Grid" else 0,
+            disabled=(topology == "On-Grid"),
+        )
         panel_watts = st.selectbox("Panel Wattage (W)", [585, 615, 645, 700], index=1)
         shading = st.selectbox("Shading Level", ["None", "Light", "Moderate", "Heavy"])
         obstruction_deg = st.slider("Horizon / Parapet Shade Angle (°)", 0, 45, 12)
@@ -123,6 +128,7 @@ def main() -> None:
             "import_tariff_pkr_kwh": import_tariff,
             "export_buyback_pkr_kwh": export_rate,
         }
+
         with st.spinner("Calculating engineering specs, BOM, and cashflows via Groq..."):
             data = None
             last_err = None
@@ -155,10 +161,17 @@ def main() -> None:
             if data is None:
                 st.error(f"Failed to generate estimate: {last_err}")
                 return
+
             st.session_state["estimate_data"] = data
             st.session_state["estimate_city"] = city
             st.session_state["estimate_monthly_kwh"] = monthly_kwh
             st.session_state["estimate_obstruction"] = obstruction_deg
+
+    data = st.session_state["estimate_data"]
+    est_city = st.session_state.get("estimate_city", city)
+    est_kwh = st.session_state.get("estimate_monthly_kwh", monthly_kwh)
+    est_obs = st.session_state.get("estimate_obstruction", obstruction_deg)
+
     panels = data.get("solar_panels", {})
     inv = data.get("inverter", {})
     bat = data.get("battery_backup", {})
@@ -168,7 +181,6 @@ def main() -> None:
     eng = data.get("engineering", {})
     sun = data.get("sun_shading", {})
 
-    # KPI Row
     c1, c2, c3, c4, c5, c6 = st.columns(6)
     c1.metric("Capacity", f"{data.get('system_capacity_kw', 0)} kW")
     c2.metric("Panels", f"{panels.get('count', 0)} × {panels.get('panel_watts', panel_watts)}W")
@@ -224,7 +236,6 @@ def main() -> None:
                 mode="lines+markers",
                 name=day,
             ))
-        # Shade horizon ring (90 - obstruction_deg)
         ring_theta = list(range(0, 361, 10))
         fig_sun.add_trace(go.Scatterpolar(
             r=[90 - est_obs] * len(ring_theta),
@@ -235,7 +246,10 @@ def main() -> None:
         ))
         fig_sun.update_layout(
             title=f"Polar Sun-Path Diagram — {est_city} (Center = Zenith, Outer = Horizon)",
-            polar=dict(radialaxis=dict(range=[0, 90], tickvals=[0, 30, 60, 90], ticktext=["90°", "60°", "30°", "0°"]), angularaxis=dict(direction="clockwise", rotation=90)),
+            polar=dict(
+                radialaxis=dict(range=[0, 90], tickvals=[0, 30, 60, 90], ticktext=["90°", "60°", "30°", "0°"]),
+                angularaxis=dict(direction="clockwise", rotation=90),
+            ),
         )
         st.plotly_chart(fig_sun, use_container_width=True)
 
