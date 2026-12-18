@@ -119,7 +119,7 @@ def main() -> None:
                 resp = client.chat.completions.create(
                     model="openai/gpt-oss-120b",
                     temperature=0.2,
-                    response_format={"type": "json_object"},
+                    json_object
                     messages=[
                         {"role": "system", "content": SYSTEM_PROMPT},
                         {"role": "user", "content": json.dumps(user_payload)},
