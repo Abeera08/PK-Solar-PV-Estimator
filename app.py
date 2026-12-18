@@ -1,4 +1,5 @@
 import json
+import re
 import math
 import numpy as np
 import pandas as pd
@@ -53,7 +54,16 @@ def build_sun_path_df(lat_deg: float, obstruction_deg: float) -> pd.DataFrame:
             })
     return pd.DataFrame(rows)
 
-
+def extract_json_object(text: str) -> dict:
+    cleaned = text.strip()
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.DOTALL)
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
+        if not match:
+            raise
+        return json.loads(match.group(0))
 def main() -> None:
     st.title("☀️ Pakistan Solar PV System Estimator")
     st.caption("Residential, Commercial & Industrial • On-Grid, Hybrid & Off-Grid • Groq + Plotly")
@@ -115,29 +125,42 @@ def main() -> None:
         }
 
         with st.spinner("Calculating engineering specs, BOM, and cashflows via Groq..."):
+    data = None
+    last_err = None
+    models_to_try = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+
+    for model_name in models_to_try:
+        for mode in ("json_object", "text"):
             try:
-                resp = client.chat.completions.create(
-                    model="llama-3.3-70b-versatile",
-                    temperature=0.2,
-                    response_format={"type": "json_object"},
-                    messages=[
+                kwargs = {
+                    "model": model_name,
+                    "temperature": 0.2,
+                    "max_tokens": 4096,
+                    "messages": [
                         {"role": "system", "content": SYSTEM_PROMPT},
                         {"role": "user", "content": json.dumps(user_payload)},
                     ],
-                )
-                data = json.loads(resp.choices[0].message.content)
-                st.session_state["estimate_data"] = data
-                st.session_state["estimate_city"] = city
-                st.session_state["estimate_monthly_kwh"] = monthly_kwh
-                st.session_state["estimate_obstruction"] = obstruction_deg
-            except Exception as exc:
-                st.error(f"Failed to generate estimate: {exc}")
-                return
+                }
+                if mode == "json_object":
+                    kwargs["response_format"] = {"type": "json_object"}
 
-    data = st.session_state["estimate_data"]
-    est_city = st.session_state["estimate_city"]
-    est_kwh = st.session_state["estimate_monthly_kwh"]
-    est_obs = st.session_state["estimate_obstruction"]
+                resp = client.chat.completions.create(**kwargs)
+                raw_content = resp.choices[0].message.content or ""
+                data = extract_json_object(raw_content)
+                break
+            except Exception as exc:
+                last_err = f"{model_name} ({mode}): {exc}"
+        if data is not None:
+            break
+
+    if data is None:
+        st.error(f"Failed to generate estimate: {last_err}")
+        return
+
+    st.session_state["estimate_data"] = data
+    st.session_state["estimate_city"] = city
+    st.session_state["estimate_monthly_kwh"] = monthly_kwh
+    st.session_state["estimate_obstruction"] = obstruction_deg
 
     panels = data.get("solar_panels", {})
     inv = data.get("inverter", {})
