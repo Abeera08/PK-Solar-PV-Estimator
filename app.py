@@ -123,45 +123,42 @@ def main() -> None:
             "import_tariff_pkr_kwh": import_tariff,
             "export_buyback_pkr_kwh": export_rate,
         }
-
         with st.spinner("Calculating engineering specs, BOM, and cashflows via Groq..."):
-    data = None
-    last_err = None
-    models_to_try = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+            data = None
+            last_err = None
+            models_to_try = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
 
-    for model_name in models_to_try:
-        for mode in ("json_object", "text"):
-            try:
-                kwargs = {
-                    "model": model_name,
-                    "temperature": 0.2,
-                    "max_tokens": 4096,
-                    "messages": [
-                        {"role": "system", "content": SYSTEM_PROMPT},
-                        {"role": "user", "content": json.dumps(user_payload)},
-                    ],
-                }
-                if mode == "json_object":
-                    kwargs["response_format"] = {"type": "json_object"}
+            for model_name in models_to_try:
+                for mode in ("json_object", "text"):
+                    try:
+                        kwargs = {
+                            "model": model_name,
+                            "temperature": 0.2,
+                            "max_tokens": 4096,
+                            "messages": [
+                                {"role": "system", "content": SYSTEM_PROMPT},
+                                {"role": "user", "content": json.dumps(user_payload)},
+                            ],
+                        }
+                        if mode == "json_object":
+                            kwargs["response_format"] = {"type": "json_object"}
 
-                resp = client.chat.completions.create(**kwargs)
-                raw_content = resp.choices[0].message.content or ""
-                data = extract_json_object(raw_content)
-                break
-            except Exception as exc:
-                last_err = f"{model_name} ({mode}): {exc}"
-        if data is not None:
-            break
+                        resp = client.chat.completions.create(**kwargs)
+                        raw_content = resp.choices[0].message.content or ""
+                        data = extract_json_object(raw_content)
+                        break
+                    except Exception as exc:
+                        last_err = f"{model_name} ({mode}): {exc}"
+                if data is not None:
+                    break
 
-    if data is None:
-        st.error(f"Failed to generate estimate: {last_err}")
-        return
-
-    st.session_state["estimate_data"] = data
-    st.session_state["estimate_city"] = city
-    st.session_state["estimate_monthly_kwh"] = monthly_kwh
-    st.session_state["estimate_obstruction"] = obstruction_deg
-
+            if data is None:
+                st.error(f"Failed to generate estimate: {last_err}")
+                return
+            st.session_state["estimate_data"] = data
+            st.session_state["estimate_city"] = city
+            st.session_state["estimate_monthly_kwh"] = monthly_kwh
+            st.session_state["estimate_obstruction"] = obstruction_deg
     panels = data.get("solar_panels", {})
     inv = data.get("inverter", {})
     bat = data.get("battery_backup", {})
